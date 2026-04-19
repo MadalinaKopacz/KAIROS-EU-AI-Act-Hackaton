@@ -24,14 +24,19 @@ import {
   domainBlueprints,
 } from '../components/shared'
 
+const FIXED_SCENARIO_INPUT = {
+  scenario: 'Hybrid attack: subsea cables severed in North Sea. Ransomware hits Rotterdam port. LNG flows delayed. Energy, logistics, civil protection under pressure.',
+  severity: 'Critical',
+  horizon: '72h',
+  seed: 42424,
+}
+
 export function ToolPage() {
   const navigate = useNavigate()
 
-  const [scenario, setScenario] = useState(
-    'Hybrid attack: subsea cables severed in North Sea. Ransomware hits Rotterdam port. LNG flows delayed. Energy, logistics, civil protection under pressure.',
-  )
-  const [severity, setSeverity] = useState('Critical')
-  const [horizon, setHorizon] = useState('72h')
+  const [scenario, setScenario] = useState(FIXED_SCENARIO_INPUT.scenario)
+  const [severity, setSeverity] = useState(FIXED_SCENARIO_INPUT.severity)
+  const [horizon, setHorizon] = useState(FIXED_SCENARIO_INPUT.horizon)
 
   const [analysis, setAnalysis] = useState(null)
   const [hasRun, setHasRun] = useState(false)
@@ -58,18 +63,22 @@ export function ToolPage() {
     })
     setAgents(domainBlueprints.map((item) => ({ ...item, status: 'processing' })))
 
-    const seed = Date.now() % 100000
-    const result = analyzeScenario(scenario, severity, horizon, seed)
+    const result = analyzeScenario(
+      FIXED_SCENARIO_INPUT.scenario,
+      FIXED_SCENARIO_INPUT.severity,
+      FIXED_SCENARIO_INPUT.horizon,
+      FIXED_SCENARIO_INPUT.seed,
+    )
     setAnalysis(result)
     setSelectedOption('balanced')
     setProvenanceTab('reasoning')
     setExpandedAgentDetails({})
     setAiDomainData({})
 
-    const openAiContext = {
-      scenario,
-      severity,
-      horizon,
+    const simulationContext = {
+      scenario: FIXED_SCENARIO_INPUT.scenario,
+      severity: FIXED_SCENARIO_INPUT.severity,
+      horizon: FIXED_SCENARIO_INPUT.horizon,
       analysis: {
         detectedTypes: result?.detectedTypes ?? {},
         totalScore: result?.totalScore,
@@ -88,14 +97,14 @@ export function ToolPage() {
       })),
     }
 
-    generateAnalysisEnhancement(openAiContext).then((enhancement) => {
+    generateAnalysisEnhancement(simulationContext).then((enhancement) => {
       if (enhancement) {
         setAnalysis((prev) => prev ? { ...prev, aiEnhancement: enhancement } : prev)
       }
     })
 
     const domainAssessmentPromises = domainBlueprints.map(async (domain) => {
-      const aiResult = await analyzeDomainWithAI(domain, openAiContext)
+      const aiResult = await analyzeDomainWithAI(domain, simulationContext)
 
       if (!aiResult) return null
 
@@ -118,7 +127,7 @@ export function ToolPage() {
       setAnalysis((prev) => (prev ? { ...prev, aiDomainAssessments: domainAssessmentByScenarioGroup } : prev))
 
       const coherenceContext = {
-        ...openAiContext,
+        ...simulationContext,
         domainAssessmentByScenarioGroup,
       }
 
@@ -148,27 +157,27 @@ export function ToolPage() {
         }
 
         generateDecisionPosturesWithAI(decisionContext).then((aiOptions) => {
-          if (aiOptions?.length === 3) {
+          if (aiOptions?.length > 0) {
             setAnalysis((prev) => (prev ? { ...prev, aiDecisionOptions: aiOptions } : prev))
           }
 
           const provenanceContext = {
-            scenario: openAiContext.scenario,
-            severity: openAiContext.severity,
-            horizon: openAiContext.horizon,
+            scenario: simulationContext.scenario,
+            severity: simulationContext.severity,
+            horizon: simulationContext.horizon,
             institutionalScope: {
               purpose: 'Commission coherence brief for fast crisis decision-making',
               audience: 'President, College of Commissioners, Secretariat-General, Security College',
               constraints: ['subsidiarity', 'competence boundaries', 'cross-DG coherence'],
             },
             analysis: {
-              detectedTypes: openAiContext.analysis.detectedTypes,
-              totalScore: openAiContext.analysis.totalScore,
-              primaryConcern: openAiContext.analysis.primaryConcern,
-              domainScores: openAiContext.analysis.domainScores,
-              riskProfile: openAiContext.analysis.riskProfile,
+              detectedTypes: simulationContext.analysis.detectedTypes,
+              totalScore: simulationContext.analysis.totalScore,
+              primaryConcern: simulationContext.analysis.primaryConcern,
+              domainScores: simulationContext.analysis.domainScores,
+              riskProfile: simulationContext.analysis.riskProfile,
             },
-            domains: openAiContext.domains,
+            domains: simulationContext.domains,
             domainAssessmentByScenarioGroup,
             crossDomainTensions: tensions,
             biggestIssues,
@@ -207,7 +216,7 @@ export function ToolPage() {
     }, 3300)
 
     setRunVersion((value) => value + 1)
-  }, [scenario, severity, horizon])
+  }, [])
 
   const scrollToSection = (id) => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -223,7 +232,7 @@ export function ToolPage() {
   }, [analysis])
   const activeAiProvenance = provenanceEntries.find((item) => item.id === provenanceTab)
   const decisionOptions = useMemo(() => {
-    if (analysis?.aiDecisionOptions?.length === 3) {
+    if (analysis?.aiDecisionOptions?.length > 0) {
       return analysis.aiDecisionOptions
     }
 
@@ -483,7 +492,7 @@ export function ToolPage() {
               className="inline-flex items-center gap-2 rounded-full bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white shadow-[0_14px_36px_-18px_rgba(15,23,42,0.85)] transition hover:-translate-y-0.5 hover:bg-blue-900 disabled:opacity-60"
             >
               <Play className="h-4 w-4" />
-              {isRunning ? 'Running...' : 'Run Analysis'}
+              {isRunning ? 'Generating...' : 'Generate response'}
             </button>
           </div>
         </div>
@@ -498,6 +507,10 @@ export function ToolPage() {
               title="Frame the crisis input"
               body="KAIROS ingests the scenario spine, then generates analysis based on detected crisis types."
             />
+
+            <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm leading-6 text-amber-900">
+              Disclaimer: This prototype currently uses mocked static data. In production mode, this section was designed to use AI for dynamic responses.
+            </div>
 
             <div className="mt-8 space-y-7">
               <div className="space-y-3">
@@ -560,7 +573,7 @@ export function ToolPage() {
                   className="mx-auto inline-flex items-center gap-2 rounded-full bg-slate-950 px-5 py-3 text-sm font-semibold text-white shadow-[0_18px_42px_-20px_rgba(15,23,42,0.75)] transition hover:-translate-y-0.5 hover:bg-blue-900 disabled:opacity-60"
                 >
                   <Play className="h-4 w-4" />
-                  {isRunning ? 'Running...' : 'Run KAIROS Analysis'}
+                  {isRunning ? 'Generating...' : 'Generate response'}
                 </button>
               </div>
             </div>
@@ -599,7 +612,7 @@ export function ToolPage() {
                       </div>
                       <div className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold shadow-sm ${isProcessing ? 'bg-amber-50 text-amber-700' : isAiPending ? 'bg-sky-50 text-sky-700' : 'bg-emerald-50 text-emerald-700'}`}>
                         <span className={`h-2 w-2 rounded-full ${isProcessing ? 'animate-pulse bg-amber-500' : isAiPending ? 'animate-pulse bg-sky-500' : 'bg-emerald-500'}`} />
-                        {isProcessing ? 'Processing' : isAiPending ? 'AI loading…' : 'AI ready'}
+                        {isProcessing ? 'Processing' : isAiPending ? 'Simulating…' : 'Ready'}
                       </div>
                     </div>
 
@@ -623,13 +636,13 @@ export function ToolPage() {
                           <div className="rounded-[1.6rem] border border-slate-100 bg-slate-50/85 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]">
                             <div className="font-['IBM_Plex_Mono'] text-[10px] uppercase tracking-[0.24em] text-slate-500">Dynamic assessment</div>
                             <p className="mt-3 min-h-16 text-sm leading-7 text-slate-700">
-                              {isProcessing || isAiPending ? 'Awaiting AI assessment…' : agent.assessment}
+                              {isProcessing || isAiPending ? 'Awaiting simulated assessment…' : agent.assessment}
                             </p>
                           </div>
 
                           <div className="rounded-[1.5rem] border border-slate-100 bg-white p-4 text-sm leading-7 text-slate-600 shadow-[0_16px_40px_-30px_rgba(15,23,42,0.24)]">
                             <span className="font-semibold text-slate-900">Operational signal: </span>
-                            {isProcessing || isAiPending ? 'Awaiting AI recommendation…' : agent.signal}
+                            {isProcessing || isAiPending ? 'Awaiting simulated recommendation…' : agent.signal}
                           </div>
                         </>
                       ) : null}
@@ -678,7 +691,7 @@ export function ToolPage() {
                       </div>
                       <div className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold shadow-sm ${isProcessing ? 'bg-amber-50 text-amber-700' : isAiPending ? 'bg-sky-50 text-sky-700' : 'bg-emerald-50 text-emerald-700'}`}>
                         <span className={`h-2 w-2 rounded-full ${isProcessing ? 'animate-pulse bg-amber-500' : isAiPending ? 'animate-pulse bg-sky-500' : 'bg-emerald-500'}`} />
-                        {isProcessing ? 'Processing' : isAiPending ? 'AI loading…' : 'AI ready'}
+                        {isProcessing ? 'Processing' : isAiPending ? 'Simulating…' : 'Ready'}
                       </div>
                     </div>
 
@@ -702,13 +715,13 @@ export function ToolPage() {
                           <div className="rounded-[1.6rem] border border-slate-100 bg-slate-50/85 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]">
                             <div className="font-['IBM_Plex_Mono'] text-[10px] uppercase tracking-[0.24em] text-slate-500">Dynamic assessment</div>
                             <p className="mt-3 min-h-16 text-sm leading-7 text-slate-700">
-                              {isProcessing || isAiPending ? 'Awaiting AI assessment…' : agent.assessment}
+                              {isProcessing || isAiPending ? 'Awaiting simulated assessment…' : agent.assessment}
                             </p>
                           </div>
 
                           <div className="rounded-[1.5rem] border border-slate-100 bg-white p-4 text-sm leading-7 text-slate-600 shadow-[0_16px_40px_-30px_rgba(15,23,42,0.24)]">
                             <span className="font-semibold text-slate-900">Operational signal: </span>
-                            {isProcessing || isAiPending ? 'Awaiting AI recommendation…' : agent.signal}
+                            {isProcessing || isAiPending ? 'Awaiting simulated recommendation…' : agent.signal}
                           </div>
                         </>
                       ) : null}
