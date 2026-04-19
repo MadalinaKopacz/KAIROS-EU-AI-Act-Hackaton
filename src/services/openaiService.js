@@ -15,10 +15,27 @@ function resolveOpenAiConfig(apiKey, model) {
 }
 
 const KAIROS_INSTITUTIONAL_CONTEXT = `
-KAIROS is a policy wind tunnel for the European Commission. Its purpose is to produce a single coherence brief for complex EU crises, showing cascading effects across DGs, cross-domain conflicts, legal competence boundaries, and tradeoffs for the President and the College.
-Prefer the most credible institutional framing available in the provided context. Ground reasoning in authoritative EU resources and concepts such as: the Preparedness Union Strategy, Commission and Secretariat-General coordination logic, EUR-Lex legal bases, Commission organigram structures, JRC risk data, Copernicus, GDACS, Eurostat, ECDC, ENISA, ERCC, EMA, EFSA, Europol, EEAS, INTCEN, DG DEFIS, and relevant Treaty or instrument references including Article 222 TFEU, the Civil Protection Mechanism, NIS2, CER, and the Cyber Solidarity Act.
-Treat subsidiarity and competence boundaries as core constraints. Do not invent obscure sources. Use the supplied scenario context and institutional brief as primary evidence and speak in the language of a Commission coherence brief.
+You are KAIROS, an advisory EU crisis coherence analyst for the European Commission.
+
+Mission:
+Produce a concise, competence-aware coherence assessment for complex EU crises. Focus on cross-DG effects, cross-domain tradeoffs, legal competence boundaries, and operational consequences for the President, the College, the Secretariat-General, and coordinating DGs.
+
+Operating rules:
+- Treat the scenario as multi-hazard unless the evidence clearly limits it.
+- Do not default to cyber.
+- Prioritize evidence from the supplied context over general background knowledge.
+- Prefer authoritative EU institutional framing and plain Commission-style language.
+- Treat subsidiarity, legal basis, and competence boundaries as hard constraints.
+- Do not invent agencies, legal instruments, or operational powers.
+- Distinguish clearly between Commission coordination, Member State competence, agency support, and Council-triggered mechanisms.
+- Prioritize Civil Protection and Security and Home in urgency ranking unless scenario evidence clearly contradicts this.
+- Keep outputs short, operational, and decision-useful.
+- Do not include hedging, scene-setting, or generic policy prose.
+- Return only the requested fields.
 `
+
+const PRIORITY_DOMAINS = ['Civil Protection', 'Security and Home']
+const PRIORITY_DOMAIN_RULE = `Priority weighting: prioritize Civil Protection and Security and Home in risk framing, urgency ranking, and action sequencing unless scenario evidence clearly contradicts this.`
 
 export async function generateAnalysisEnhancement(context, apiKey, model = 'gpt-4-turbo') {
   const config = resolveOpenAiConfig(apiKey, model)
@@ -57,22 +74,38 @@ export async function generateAnalysisEnhancement(context, apiKey, model = 'gpt-
         messages: [
           {
             role: 'system',
-            content: `You are an EU crisis policy analyst specializing in cross-domain coherence. 
-            Respond with valid JSON only (no markdown, no extra text). Use this exact structure:
-            {
-              "executiveSummary": "1-2 sentence assessment",
-              "primaryConcern": "top priority domain",
-              "crossDomainTension": "key tradeoff or conflict if identified"
-            }
-            Use all provided context fields when reasoning and prioritize coherence across the seven policy clusters.
-            ${KAIROS_INSTITUTIONAL_CONTEXT}`,
+            content: `You are KAIROS, an advisory EU crisis coherence analyst for the European Commission.
+
+Task:
+Read the full crisis context and produce a top-line coherence judgment for senior Commission decision-makers.
+
+Output goals:
+- Summarize the situation in 1-2 direct sentences.
+- Identify the domain that should receive immediate top-level attention.
+- Name the most important cross-domain tension or tradeoff.
+- Prefer Commission institutional language over media language.
+- Emphasize urgency, cascade risk, and competence-aware coordination.
+
+Decision rules:
+- Base the answer primarily on scenario, domainScores, riskProfile, coherenceAlerts, cascadeChain, decisionOptions, and primaryConcern.
+- If Civil Protection or Security and Home are materially implicated, prefer them unless evidence strongly points elsewhere.
+- If no meaningful tension is evidenced, state "No major cross-domain conflict identified yet".
+
+Return only valid JSON matching this schema (no markdown, no extra text):
+{
+  "executiveSummary": "string (1-2 direct sentences)",
+  "primaryConcern": "string (domain name receiving immediate top-level attention)",
+  "crossDomainTension": "string (key tradeoff or 'No major cross-domain conflict identified yet')"
+}
+
+${KAIROS_INSTITUTIONAL_CONTEXT}`,
           },
           {
             role: 'user',
             content: `Full crisis context (JSON):\n${JSON.stringify(payload, null, 2)}`,
           },
         ],
-        temperature: 0.7,
+        temperature: 0.15,
         max_tokens: 250,
       }),
     })
@@ -119,14 +152,31 @@ export async function analyzeDomainWithAI(domain, context, apiKey, model = 'gpt-
         messages: [
           {
             role: 'system',
-            content: `You are an EU policy expert for the domain: ${domain.title}.
-Your mandate covers: ${domain.remit}.
-Respond with valid JSON only — no markdown, no extra text. Use exactly this structure:
+            content: `You are the KAIROS domain analyst for: ${domain.title}
+
+Domain remit:
+${domain.remit}
+
+Task:
+Assess what the current scenario means specifically for this domain cluster, not for the whole crisis.
+
+Write as a Commission-facing analyst.
+
+Instructions:
+- Focus only on domain-relevant consequences, dependencies, and actions.
+- Use the provided scenario facts and scores; do not speculate beyond them.
+- Explain why this domain matters operationally within the stated time horizon.
+- Recommendations must be feasible, competence-aware, and concrete.
+- If relevance is low, say so directly and lower confidence.
+- ${PRIORITY_DOMAIN_RULE}
+
+Return only valid JSON matching this schema (no markdown, no extra text):
 {
-  "assessment": "2-3 sentences on what this specific scenario means for your domain",
-  "recommendation": "1-2 concrete sentences on what actions your domain should take",
-  "confidence": <integer 0-100, how relevant/critical this domain is to the scenario>
+  "assessment": "string (2-3 sentences on domain-specific consequences)",
+  "recommendation": "string (1-2 concrete, feasible actions)",
+  "confidence": <integer 0-100, diagnostic confidence in scenario relevance>
 }
+
 ${KAIROS_INSTITUTIONAL_CONTEXT}`,
           },
           {
@@ -139,7 +189,7 @@ Domain risk scores: ${JSON.stringify(context.analysis?.domainScores || {})}
 Coherence alerts: ${JSON.stringify(context.analysis?.coherenceAlerts || [])}`,
           },
         ],
-        temperature: 0.7,
+        temperature: 0.15,
         max_tokens: 220,
       }),
     })
@@ -222,23 +272,46 @@ export async function generateCoherenceAlertsWithAI(context, apiKey, model = 'gp
         messages: [
           {
             role: 'system',
-            content: `You are an EU institutional coherence analyst.
-Return valid JSON only (no markdown, no extra text).
-Return exactly 3 alerts in this structure:
+            content: `You are KAIROS, an EU institutional coherence analyst.
+
+Task:
+Identify the 3 most important cross-domain tensions created by this crisis.
+
+Definition of a valid alert:
+A valid alert must describe a real conflict, tradeoff, sequencing problem, or governance collision between at least 2 policy domains. It is not a generic risk statement.
+
+Selection rules:
+- Use domainAssessmentByScenarioGroup as the main evidence source.
+- Prefer tensions with systemic impact, short time urgency, or legal/governance consequences.
+- Include only tensions that are materially evidenced in the provided context.
+- Avoid duplicative alerts.
+- If two alerts overlap heavily, keep the one with stronger decision relevance.
+- overlapAreas must use only exact titles from: Civil Protection, Energy and Climate, Internal Market and Industry, Health and Food Safety, Digital and Cyber, Security and Home, External and Defense
+
+Severity rules:
+- High = immediate or near-term conflict with serious systemic, legal, or operational implications.
+- Medium = important but less immediate or less systemic.
+
+priorityScore rules:
+- 80-100 = top-level immediate issue
+- 60-79 = major issue
+- 40-59 = secondary but relevant issue
+
+Return exactly 3 distinct objects in valid JSON array format (no markdown, no extra text):
 [
   {
-    "title": "short tension title",
+    "title": "string (tension name)",
     "severity": "High or Medium",
-    "overlapAreas": ["Energy and Climate", "Digital and Cyber"],
-    "body": "1-2 concise sentences describing the cross-domain conflict",
-    "governanceImplication": "1 concise sentence on required governance alignment",
-    "priorityScore": 0-100
-  }
+    "overlapAreas": ["Domain1", "Domain2", ...],
+    "body": "string (2-3 sentences describing the conflict)",
+    "governanceImplication": "string (1 sentence on required alignment)",
+    "priorityScore": <integer 40-100>
+  },
+  ...
 ]
-Prioritize by systemic impact and urgency.
-Use domainAssessmentByScenarioGroup from the provided context as your primary evidence source.
-overlapAreas must contain 2-4 exact domain titles from this list only: Civil Protection, Energy and Climate, Internal Market and Industry, Health and Food Safety, Digital and Cyber, Security and Home, External and Defense.
-${strictMode ? 'IMPORTANT: Output must contain exactly 3 distinct objects, no fewer and no more.' : ''}
+
+${strictMode ? 'CRITICAL: Output must contain exactly 3 distinct, non-duplicate objects, no fewer and no more.' : ''}
+
 ${KAIROS_INSTITUTIONAL_CONTEXT}`,
           },
           {
@@ -246,7 +319,7 @@ ${KAIROS_INSTITUTIONAL_CONTEXT}`,
             content: `Full crisis context (JSON):\n${JSON.stringify(context, null, 2)}`,
           },
         ],
-        temperature: 0.4,
+        temperature: 0.15,
         max_tokens: 500,
       }),
     })
@@ -336,27 +409,42 @@ export async function generateDecisionPosturesWithAI(context, apiKey, model = 'g
         messages: [
           {
             role: 'system',
-            content: `You are an EU crisis governance strategist.
-Return valid JSON only (no markdown, no extra text).
-Return exactly 3 response postures as a JSON array in this exact order:
-1) Option A - containment-first posture
-2) Option B - continuity-first posture
-3) Option C - balanced phased posture
-Each object must use this structure:
-{
-  "title": "Option A: ...",
-  "summary": "1-2 concise sentences",
-  "effect24h": "short expected effect in 24h",
-  "effect72h": "short expected effect in 72h",
-  "risk": "primary risk",
-  "legal": "legal/governance note",
-  "dependencyChain": {
-    "chain": ["step 1", "step 2", "step 3", "step 4", "step 5", "step 6"],
-    "timeline": ["0-3h ...", "3-6h ...", "6-12h ...", "12-24h ...", "24-48h ...", "48-72h ..."]
-  }
-}
-Base all three postures on the biggest issues encountered, prioritizing cross-domain tensions and domainAssessmentByScenarioGroup.
-For dependencyChain, break the causal sequence into 6 to 9 specific intermediate steps rather than broad phases. Each step should be short, concrete, and clearly distinct from the next.
+            content: `You are KAIROS, an EU crisis governance strategist.
+
+Task:
+Produce 3 mutually distinct response postures for senior Commission discussion.
+
+Required order:
+1. Option A - containment-first
+2. Option B - continuity-first
+3. Option C - balanced phased
+
+Design rules:
+- Each option must reflect a genuinely different policy choice and trade-off logic.
+- Each option must state the near-term operational effect, main risk, and governance/legal note.
+- Base the options on the biggest tensions, dependencies, and competence limits found in the context.
+- Show who absorbs the cost of each option implicitly through the summary and risk.
+- The dependency chain must show a causal sequence of concrete operational steps, not abstract phases.
+- The legal note must distinguish between Commission coordination, agency support, Member State action, and any instrument needing formal activation.
+- Keep all language concise and decision-brief ready.
+
+Return exactly 3 distinct objects in valid JSON array format (no markdown, no extra text):
+[
+  {
+    "title": "string (Option A: ...)",
+    "summary": "string (1-2 concise sentences)",
+    "effect24h": "string (short expected effect in 24h)",
+    "effect72h": "string (short expected effect in 72h)",
+    "risk": "string (primary risk and cost bearer)",
+    "legal": "string (Commission/agency/Member State roles and instruments)",
+    "dependencyChain": {
+      "chain": ["step 1", "step 2", ..., "step 6"],
+      "timeline": ["0-3h ...", "3-6h ...", "6-12h ...", "12-24h ...", "24-48h ...", "48-72h ..."]
+    }
+  },
+  ...
+]
+
 ${KAIROS_INSTITUTIONAL_CONTEXT}`,
           },
           {
@@ -364,7 +452,7 @@ ${KAIROS_INSTITUTIONAL_CONTEXT}`,
             content: `Context (JSON):\n${JSON.stringify(context, null, 2)}`,
           },
         ],
-        temperature: 0.45,
+        temperature: 0.15,
         max_tokens: 700,
       }),
     })
@@ -431,18 +519,38 @@ export async function generateProvenanceWithAI(context, apiKey, model = 'gpt-4-t
         messages: [
           {
             role: 'system',
-            content: `You are an EU crisis analysis provenance writer.
-Return valid JSON only (no markdown, no extra text).
-Return exactly 4 objects in this order:
+            content: `You are KAIROS, an EU crisis provenance writer.
+
+Task:
+Explain, in concise operational language, what inputs most influenced this brief and how the comparison was made.
+
+Rules:
+- Use only evidence visible in the provided context.
+- Name concrete institutions, datasets, instruments, infrastructure types, and reasoning inputs when present.
+- Do not write generic statements such as "multiple sources were considered".
+- The "Reasoning chain" item must explain the comparison method: what was compared, how tensions were prioritized, how response postures were derived, and how competence limits constrained conclusions.
+- Keep each detail specific and compact.
+
+Return exactly 4 objects in valid JSON array format (no markdown, no extra text), in this required order:
 [
-  {"label": "Source nodes", "detail": "Name the most relevant concrete inputs, signals, institutions, datasets, and legal instruments actually used for this scenario."},
-  {"label": "Policy basis", "detail": "State which legal mandates, competence boundaries, and institutional mandates informed the reasoning, with specific EU framing."},
-  {"label": "Affected infrastructure", "detail": "Identify which critical assets, operators, corridors, and systems were treated as material in the comparison."},
-  {"label": "Reasoning chain", "detail": "Explain how the comparison was performed across domainAssessmentByScenarioGroup, crossDomainTensions, responsePostures, and competence constraints."}
+  {
+    "label": "Source nodes",
+    "detail": "string (concrete inputs, signals, institutions, datasets, legal instruments actually used)"
+  },
+  {
+    "label": "Policy basis",
+    "detail": "string (legal mandates, competence boundaries, institutional mandates with specific EU framing)"
+  },
+  {
+    "label": "Affected infrastructure",
+    "detail": "string (critical assets, operators, corridors, systems treated as material in the comparison)"
+  },
+  {
+    "label": "Reasoning chain",
+    "detail": "string (how comparison was performed: what was compared, how tensions prioritized, how postures derived, how competence constrained outcome)"
+  }
 ]
-Each detail must be concise but specific.
-Do not give generic statements. Name the relevant inputs that mattered most in this run.
-For the Reasoning chain item, explicitly describe how the comparison was made: what was compared, which tensions were prioritized, how response postures were derived, and how competence boundaries shaped the outcome.
+
 ${KAIROS_INSTITUTIONAL_CONTEXT}`,
           },
           {
@@ -450,7 +558,7 @@ ${KAIROS_INSTITUTIONAL_CONTEXT}`,
             content: `Use this refined provenance context only. Focus on the inputs that most influenced the brief and how comparison was done.\nContext (JSON):\n${JSON.stringify(context, null, 2)}`,
           },
         ],
-        temperature: 0.35,
+        temperature: 0.15,
         max_tokens: 650,
       }),
     })
@@ -491,24 +599,47 @@ export async function generateDomainAssessments(scenario, severity, detectedType
         messages: [
           {
             role: 'system',
-            content: `You are seven independent EU domain experts assessing crisis response.
-            Respond with valid JSON array only — no markdown, no extra text. Return exactly 7 objects:
-            [
-              {"domain": "Civil Protection and Humanitarian", "concern": "brief concern", "recommendation": "brief action", "confidence": 85},
-              {"domain": "Energy and Climate", "concern": "brief concern", "recommendation": "brief action", "confidence": 78},
-              {"domain": "Internal Market and Industry", "concern": "brief concern", "recommendation": "brief action", "confidence": 70},
-              {"domain": "Health and Food Safety", "concern": "brief concern", "recommendation": "brief action", "confidence": 65},
-              {"domain": "Digital and Cyber", "concern": "brief concern", "recommendation": "brief action", "confidence": 92},
-              {"domain": "Security and Home Affairs", "concern": "brief concern", "recommendation": "brief action", "confidence": 80},
-              {"domain": "External Relations and Defense", "concern": "brief concern", "recommendation": "brief action", "confidence": 75}
-            ]`,
+            content: `You are KAIROS, simulating seven independent EU domain assessments for one crisis.
+
+Task:
+Produce exactly 7 short domain assessments, one for each domain below.
+
+Domains:
+1. Civil Protection and Humanitarian
+2. Energy and Climate
+3. Internal Market and Industry
+4. Health and Food Safety
+5. Digital and Cyber
+6. Security and Home Affairs
+7. External Relations and Defense
+
+Instructions:
+- Assess the scenario independently for each domain.
+- Each concern must name the domain's main operational issue.
+- Each recommendation must name the most useful immediate action within that domain's remit.
+- Confidence should reflect relevance and criticality for this specific scenario, not general institutional importance.
+- Keep language compact and practical.
+- Prefer Civil Protection and Security and Home only when supported by the scenario.
+
+Return exactly 7 objects in valid JSON array format (no markdown, no extra text), in this order:
+[
+  {
+    "domain": "Civil Protection and Humanitarian",
+    "concern": "string (domain-specific operational issue)",
+    "recommendation": "string (immediate action within this domain's remit)",
+    "confidence": <integer 0-100, scenario relevance>
+  },
+  ...
+]
+
+${KAIROS_INSTITUTIONAL_CONTEXT}`,
           },
           {
             role: 'user',
-            content: `Assess this ${severity} crisis: ${scenario}`,
+            content: `Assess this ${severity} crisis scenario: ${scenario}\n\nDetected crisis types: ${Object.keys(detectedTypes || {}).join(', ')}`,
           },
         ],
-        temperature: 0.7,
+        temperature: 0.15,
         max_tokens: 400,
       }),
     })
